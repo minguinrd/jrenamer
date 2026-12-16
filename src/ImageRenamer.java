@@ -449,6 +449,7 @@ public class ImageRenamer extends JFrame {
     }
 
     private void loadSourceFolder() {
+        cancelImageLoad();
         clearLog();
         imageFiles.clear();
         currentIndex = -1;
@@ -523,14 +524,27 @@ public class ImageRenamer extends JFrame {
                 log("Error: " + e.getMessage(), Style.ERROR);
                 setStatus("Error");
             } finally {
-                setBusy(false);
-                progressBar.setVisible(false);
-                currentWorker = null;
+                // loadCurrentImage() above may have already started an image load; leave it tracked
+                if (currentWorker == this) {
+                    setBusy(false);
+                    progressBar.setVisible(false);
+                    currentWorker = null;
+                }
             }
         }
     }
 
+    private void cancelImageLoad() {
+        if (currentWorker instanceof ImageLoadWorker) {
+            currentWorker.cancel(true);
+            currentWorker = null;
+            setBusy(false);
+            progressBar.setVisible(false);
+        }
+    }
+
     private void loadCurrentImage() {
+        cancelImageLoad();
         if (currentIndex < 0 || currentIndex >= imageFiles.size()) {
             previewPanel.setImage(null);
             currentImage = null;
@@ -578,6 +592,10 @@ public class ImageRenamer extends JFrame {
 
         @Override
         protected void done() {
+            // A newer load replaced this one: showing its result would pair the name with the wrong photo
+            if (this != currentWorker) {
+                return;
+            }
             try {
                 currentImage = get();
                 if (errorMessage != null || currentImage == null) {
@@ -705,6 +723,7 @@ public class ImageRenamer extends JFrame {
     }
 
     private void showCompletion() {
+        cancelImageLoad();
         previewPanel.setImage(null);
         currentImage = null;
         fileCounterLabel.setText("All images processed");
