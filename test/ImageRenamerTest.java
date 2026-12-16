@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.Callable;
 
 /**
@@ -34,11 +35,14 @@ public class ImageRenamerTest {
         test("exif: parser reads the orientation tag", ImageRenamerTest::exifParser);
         test("exif: parser survives broken files", ImageRenamerTest::exifParserBrokenFiles);
         test("preview: large photos decode at screen size", ImageRenamerTest::readForPreviewSubsamples);
+        test("files: lists .jpg and .jpeg only", ImageRenamerTest::listsJpgAndJpeg);
+        test("names: counter only when taken, extension kept", ImageRenamerTest::uniqueNames);
 
         guiTest("gui: stale image load never replaces the current preview", ImageRenamerTest::staleLoadIgnored);
         guiTest("gui: preview of a rotated phone photo is upright", ImageRenamerTest::rotatedPreview);
         guiTest("gui: Enter right after typing renames", ImageRenamerTest::enterWithoutDebounce);
         guiTest("gui: undo shows the restored photo", ImageRenamerTest::undoSelectsRestored);
+        guiTest("gui: year selector starts at this year and sets the name", ImageRenamerTest::yearSelector);
 
         System.out.printf("%n%d passed, %d failed, %d skipped%n", passed, failed, skipped);
         System.exit(failed == 0 ? 0 : 1);
@@ -124,6 +128,32 @@ public class ImageRenamerTest {
 
         Path fake = Files.writeString(dir.resolve("fake.jpg"), "not an image");
         check(ImageRenamer.readForPreview(fake, 1920) == null, "non-image -> null, like ImageIO.read");
+    }
+
+    private static void listsJpgAndJpeg() throws Exception {
+        Path dir = Files.createTempDirectory("list");
+        for (String name : List.of("b.JPG", "a.jpeg", "c.Jpeg", "d.png", "e.jpgx", "jpg", ".jpg", "f.")) {
+            Files.createFile(dir.resolve(name));
+        }
+        Files.createDirectory(dir.resolve("folder.jpg"));
+        List<String> names = ImageRenamer.listImageFiles(dir).stream().map(p -> p.getFileName().toString()).toList();
+        check(names.equals(List.of("a.jpeg", "b.JPG", "c.Jpeg")), "expected [a.jpeg, b.JPG, c.Jpeg], got " + names);
+
+        check(ImageRenamer.extensionOf(Path.of("x.JPEG")).equals("jpeg"), "extension is lower-cased");
+        check(ImageRenamer.extensionOf(Path.of(".jpg")).equals(""), "hidden file without extension -> \"\"");
+    }
+
+    private static void uniqueNames() throws Exception {
+        Path dir = Files.createTempDirectory("names");
+        check(ImageRenamer.generateUniqueName("2019", "beach", "jpeg", Set.of(), dir).equals("2019_beach.jpeg"),
+                "free name has no counter and keeps .jpeg");
+        Files.createFile(dir.resolve("2019_beach.jpg"));
+        check(ImageRenamer.generateUniqueName("2019", "beach", "jpg", Set.of(), dir).equals("2019_beach_001.jpg"),
+                "file already on disk -> _001");
+        check(ImageRenamer.generateUniqueName("2019", "beach", "jpg", Set.of("2019_beach_001.jpg"), dir)
+                .equals("2019_beach_002.jpg"), "known name -> next counter");
+        check(ImageRenamer.generateUniqueName("2019", "beach", "jpeg", Set.of(), dir).equals("2019_beach.jpeg"),
+                ".jpg and .jpeg names do not collide");
     }
 
     // ---------------------------------------------------------------- GUI tests
@@ -224,6 +254,38 @@ public class ImageRenamerTest {
             check(currentFile(app).equals(src.resolve("a.jpg")), "current file should be a.jpg, got " + currentFile(app));
             String counter = edt(() -> ((JLabel) field(app, "fileCounterLabel")).getText());
             check(counter.equals("Image 1 of 3"), "counter should be 'Image 1 of 3', got '" + counter + "'");
+        } finally {
+            close(app);
+        }
+    }
+
+    private static void yearSelector() throws Exception {
+        Path src = Files.createTempDirectory("year-src");
+        Path dst = Files.createTempDirectory("year-dst");
+        ImageIO.write(new BufferedImage(40, 30, BufferedImage.TYPE_INT_RGB), "jpg", src.resolve("a.jpeg").toFile());
+        ImageIO.write(new BufferedImage(40, 30, BufferedImage.TYPE_INT_RGB), "jpg", src.resolve("b.jpg").toFile());
+
+        ImageRenamer app = openLoaded(src, dst);
+        try {
+            JSpinner year = edt(() -> (JSpinner) field(app, "yearSpinner"));
+            check(edt(() -> year.getValue()).equals(LocalDate.now().getYear()), "spinner should start at this year");
+
+            // Typing a year updates the preview without leaving the field
+            JFormattedTextField yearText = ((JSpinner.DefaultEditor) year.getEditor()).getTextField();
+            edt(() -> {
+                ((JTextField) field(app, "nameField")).setText("beach");
+                yearText.setText("2019");
+                return null;
+            });
+            waitFor(() -> ((JLabel) field(app, "generatedNameLabel")).getText().equals("2019_beach.jpeg"),
+                    "preview '2019_beach.jpeg'");
+            edt(() -> { call(app, "renameAndNext"); return null; });
+            waitIdle(app);
+            check(Files.exists(dst.resolve("2019_beach.jpeg")), "a.jpeg should become 2019_beach.jpeg");
+
+            // The year stays for the next photo
+            edt(() -> { ((JTextField) field(app, "nameField")).setText("hill"); call(app, "renameAndNext"); return null; });
+            check(Files.exists(dst.resolve("2019_hill.jpg")), "b.jpg should become 2019_hill.jpg");
         } finally {
             close(app);
         }

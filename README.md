@@ -1,10 +1,10 @@
 # Image Renamer
 
-A small Java desktop app for renaming JPG photos one at a time. It shows each `.jpg` from a source folder, you type a name, and the file is moved to a destination folder as:
+A small Java desktop app for renaming JPG photos one at a time. It shows each `.jpg` or `.jpeg` from a source folder, you type a name, and the file is moved to a destination folder as:
 
 ```
-<current year>_<name>.jpg        e.g. 2026_beach-sunset.jpg
-<current year>_<name>_001.jpg    if that name is already taken
+<year>_<name>.jpg        e.g. 2026_beach-sunset.jpg
+<year>_<name>_001.jpg    if that name is already taken
 ```
 
 ## Requirements
@@ -32,9 +32,10 @@ Some tests open the app's window for a moment; they are skipped when there is no
 ## Usage
 
 1. Choose a **Source Folder** and a **Destination Folder** with **Browse...**, or drag a folder onto either field.
-2. Click **Load Images**. Every `.jpg` file directly inside the source folder is listed, sorted by name. Subfolders are not included.
-3. Type a **Custom Name** (letters, digits, `_` and `-` only). **New Name** shows the file name it will get.
-4. Press **Rename & Next**.
+2. Click **Load Images**. Every `.jpg` and `.jpeg` file directly inside the source folder is listed, sorted by name. Subfolders are not included.
+3. Pick the **Year** if it should not be the current one; it starts at the current year each time the app opens and stays as you set it until you change it.
+4. Type a **Custom Name** (letters, digits, `_` and `-` only). **New Name** shows the file name it will get.
+5. Press **Rename & Next**. The file keeps its extension: `.jpeg` stays `.jpeg`.
 
 | Key | Action |
 |-----|--------|

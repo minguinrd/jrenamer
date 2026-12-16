@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A single-file Java Swing desktop app (`src/ImageRenamer.java`) for renaming JPGs one at a time: it shows each `.jpg` from a source folder, the user types a custom name, and the file is **moved** into a destination folder as `<currentYear>_<name>.jpg` (or `<currentYear>_<name>_NNN.jpg` if that name is taken). No external dependencies, no build tool, no test framework.
+A single-file Java Swing desktop app (`src/ImageRenamer.java`) for renaming JPGs one at a time: it shows each `.jpg` from a source folder, the user types a custom name, and the file is **moved** into a destination folder as `<year>_<name>.<ext>` (or `<year>_<name>_NNN.<ext>` if that name is taken). The year comes from `yearSpinner` (starts at the current year, not saved; it is for organizing, not the photo's date). `.jpg` and `.jpeg` are accepted and the lower-cased original extension is kept. No external dependencies, no build tool, no test framework.
 
 ## Commands
 
@@ -27,7 +27,7 @@ A single-file Java Swing desktop app (`src/ImageRenamer.java`) for renaming JPGs
 
 Everything lives in the one `ImageRenamer extends JFrame` class plus nested classes:
 
-- **State**: `imageFiles` (sorted `.jpg` list, case-insensitive extension, non-recursive) and `currentIndex` drive everything. A renamed file is removed from `imageFiles`; skip/prev/next just move the index.
+- **State**: `imageFiles` (from `listImageFiles()`: sorted `.jpg`/`.jpeg`, case-insensitive, non-recursive) and `currentIndex` drive everything. A renamed file is removed from `imageFiles`; skip/prev/next just move the index.
 - **Background work**: `LoadListWorker` (folder listing) and `ImageLoadWorker` (image decoding) are `SwingWorker`s tracked in `currentWorker`; `setBusy()` and the progress bar wrap them. Keep file I/O for large operations off the EDT the same way. Only the worker that is still `currentWorker` may touch the UI in `done()`: a load that finishes late would otherwise show a different photo from the one being renamed. Starting a new image load cancels the old one (`cancelImageLoad()`).
 - **Preview loading**: `readForPreview()` subsamples while decoding so the shorter side just covers the largest screen; `applyExifOrientation()` then rotates it upright. Both affect only the preview: the file itself is moved untouched.
 - **Name generation**: `generateUniqueName()` checks both the cached `destinationFileNames` set and `Files.exists`. Call `refreshDestinationFiles()` after anything that changes the destination folder. The live preview (`updateGeneratedNamePreview`) is debounced by `nameUpdateTimer` (300 ms) and also gates the Rename button.

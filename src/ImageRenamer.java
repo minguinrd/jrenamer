@@ -65,6 +65,7 @@ public class ImageRenamer extends JFrame {
     private JTextField sourceField;
     private JTextField destField;
     private JTextField nameField;
+    private JSpinner yearSpinner;
     private JLabel fileCounterLabel;
     private JLabel currentNameLabel;
     private JLabel generatedNameLabel;
@@ -83,7 +84,6 @@ public class ImageRenamer extends JFrame {
 
     private List<Path> imageFiles = new ArrayList<>();
     private int currentIndex = -1;
-    private BufferedImage currentImage = null;
     private SwingWorker<?, ?> currentWorker = null;
     private Operation lastOperation = null;
     private javax.swing.Timer nameUpdateTimer;
@@ -118,17 +118,6 @@ public class ImageRenamer extends JFrame {
             @Override
             public void windowClosing(WindowEvent e) {
                 savePreferences();
-            }
-        });
-        addComponentListener(new ComponentAdapter() {
-            @Override
-            public void componentResized(ComponentEvent e) {
-                saveWindowState();
-            }
-
-            @Override
-            public void componentMoved(ComponentEvent e) {
-                saveWindowState();
             }
         });
     }
@@ -199,7 +188,7 @@ public class ImageRenamer extends JFrame {
         controlPanel.setMinimumSize(new Dimension(320, 0));
         controlPanel.setPreferredSize(new Dimension(350, 0));
         GridBagConstraints cgbc = new GridBagConstraints();
-        cgbc.insets = new Insets(8, 8, 8, 8);
+        cgbc.insets = new Insets(4, 8, 4, 8);
         cgbc.fill = GridBagConstraints.HORIZONTAL;
         cgbc.gridx = 0;
         cgbc.weightx = 1.0;
@@ -216,27 +205,40 @@ public class ImageRenamer extends JFrame {
         cgbc.gridy = 1;
         controlPanel.add(currentNameLabel, cgbc);
 
-        // Custom name
+        // Year: for organizing, so it starts at the current year but can be changed
+        int thisYear = LocalDate.now().getYear();
+        yearSpinner = new JSpinner(new SpinnerNumberModel(thisYear, 1900, 2999, 1));
+        yearSpinner.setEditor(new JSpinner.NumberEditor(yearSpinner, "#")); // "2026", not "2,026"
+        // Commit while typing, so the preview and a rename never use a stale year
+        ((javax.swing.text.DefaultFormatter) ((JSpinner.DefaultEditor) yearSpinner.getEditor())
+                .getTextField().getFormatter()).setCommitsOnValidEdit(true);
+        JPanel yearRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        yearRow.add(new JLabel("Year: "));
+        yearRow.add(yearSpinner);
         cgbc.gridy = 2;
+        controlPanel.add(yearRow, cgbc);
+
+        // Custom name
+        cgbc.gridy = 3;
         controlPanel.add(new JLabel("Custom Name:"), cgbc);
         nameField = new JTextField();
         nameField.setEnabled(false);
-        cgbc.gridy = 3;
+        cgbc.gridy = 4;
         controlPanel.add(nameField, cgbc);
 
-        cgbc.gridy = 4;
+        cgbc.gridy = 5;
         controlPanel.add(new JLabel("(A-Z, a-z, 0-9, _, -)"), cgbc);
 
         // Generated name
-        cgbc.gridy = 5;
+        cgbc.gridy = 6;
         controlPanel.add(new JLabel("New Name:"), cgbc);
         generatedNameLabel = new JLabel(" ");
         generatedNameLabel.setFont(generatedNameLabel.getFont().deriveFont(Font.BOLD, 13));
-        cgbc.gridy = 6;
+        cgbc.gridy = 7;
         controlPanel.add(generatedNameLabel, cgbc);
 
         // Buttons
-        JPanel buttonsPanel = new JPanel(new GridLayout(5, 1, 8, 8));
+        JPanel buttonsPanel = new JPanel(new GridLayout(4, 1, 8, 8));
         renameNextButton = new JButton("Rename & Next (Enter)");
         skipButton = new JButton("Skip (Esc)");
         prevButton = new JButton("Previous (←)");
@@ -253,20 +255,23 @@ public class ImageRenamer extends JFrame {
 
         buttonsPanel.add(renameNextButton);
         buttonsPanel.add(skipButton);
-        buttonsPanel.add(prevButton);
-        buttonsPanel.add(nextButton);
-        buttonsPanel.add(undoButton);
+        // Paired rows keep every control visible at the minimum window height
+        JPanel navRow = new JPanel(new GridLayout(1, 2, 8, 0));
+        navRow.add(prevButton);
+        navRow.add(nextButton);
+        buttonsPanel.add(navRow);
+        JPanel undoRow = new JPanel(new GridLayout(1, 2, 8, 0));
+        undoRow.add(undoButton);
+        undoRow.add(openDestButton);
+        buttonsPanel.add(undoRow);
 
-        cgbc.gridy = 7;
+        cgbc.gridy = 8;
         cgbc.fill = GridBagConstraints.HORIZONTAL;
         cgbc.weighty = 0;
         controlPanel.add(buttonsPanel, cgbc);
 
-        cgbc.gridy = 8;
-        controlPanel.add(openDestButton, cgbc);
-
         // Push remaining space down
-        cgbc.gridy = 9;
+        cgbc.gridy = 10;
         cgbc.weighty = 1.0;
         cgbc.fill = GridBagConstraints.BOTH;
         controlPanel.add(Box.createVerticalGlue(), cgbc);
@@ -303,6 +308,8 @@ public class ImageRenamer extends JFrame {
         southPanel.add(statusPanel, BorderLayout.NORTH);
         southPanel.add(logScroll, BorderLayout.CENTER);
         add(southPanel, BorderLayout.SOUTH);
+
+        yearSpinner.addChangeListener(e -> updateGeneratedNamePreview());
 
         // Name update timer
         nameUpdateTimer = new javax.swing.Timer(NAME_UPDATE_DELAY_MS, e -> updateGeneratedNamePreview());
@@ -343,13 +350,6 @@ public class ImageRenamer extends JFrame {
             public void focusLost(FocusEvent e) {
                 refreshDestinationFiles();
                 updateGeneratedNamePreview();
-            }
-        });
-
-        sourceField.addFocusListener(new FocusAdapter() {
-            @Override
-            public void focusLost(FocusEvent e) {
-                // Optionally auto-load on focus loss
             }
         });
     }
@@ -463,7 +463,6 @@ public class ImageRenamer extends JFrame {
         clearLog();
         imageFiles.clear();
         currentIndex = -1;
-        currentImage = null;
         previewPanel.setImage(null);
         nameField.setText("");
         nameField.setEnabled(false);
@@ -501,7 +500,7 @@ public class ImageRenamer extends JFrame {
         @Override
         protected List<Path> doInBackground() {
             try {
-                return listJpgFiles(source);
+                return listImageFiles(source);
             } catch (Exception e) {
                 errorMessage = e.getMessage();
                 return Collections.emptyList();
@@ -521,7 +520,7 @@ public class ImageRenamer extends JFrame {
                 if (imageFiles.isEmpty()) {
                     fileCounterLabel.setText("No images loaded");
                     currentNameLabel.setText(" ");
-                    log("No .jpg files found in source folder.", Style.WARNING);
+                    log("No .jpg or .jpeg files found in source folder.", Style.WARNING);
                     setStatus("No images found");
                     return;
                 }
@@ -557,7 +556,6 @@ public class ImageRenamer extends JFrame {
         cancelImageLoad();
         if (currentIndex < 0 || currentIndex >= imageFiles.size()) {
             previewPanel.setImage(null);
-            currentImage = null;
             currentNameLabel.setText(" ");
             nameField.setEnabled(false);
             updateNavigationButtons();
@@ -608,13 +606,13 @@ public class ImageRenamer extends JFrame {
                 return;
             }
             try {
-                currentImage = get();
-                if (errorMessage != null || currentImage == null) {
+                BufferedImage image = get();
+                if (errorMessage != null || image == null) {
                     log("Failed to load image: " + (errorMessage != null ? errorMessage : "unknown error"), Style.ERROR);
                     previewPanel.setImage(null);
                     setStatus("Image load failed");
                 } else {
-                    previewPanel.setImage(currentImage);
+                    previewPanel.setImage(image);
                     setStatus("Image loaded");
                 }
             } catch (Exception e) {
@@ -672,8 +670,7 @@ public class ImageRenamer extends JFrame {
             log("Warning: source and destination folders are the same. Renaming in place.", Style.WARNING);
         }
 
-        String year = String.valueOf(LocalDate.now().getYear());
-        String newName = generateUniqueName(year, customName, destinationFileNames, dest);
+        String newName = newNameFor(source, customName, dest);
         Path target = dest.resolve(newName);
 
         try {
@@ -722,7 +719,13 @@ public class ImageRenamer extends JFrame {
             // Reload list to include restored file, and show it so it can be renamed again
             Path source = validateFolder(sourceField, "Source");
             if (source != null) {
-                imageFiles = listJpgFiles(source);
+                try {
+                    imageFiles = listImageFiles(source);
+                } catch (IOException e) {
+                    // The file is already back; only refreshing the list failed
+                    log("Restored, but could not re-read the source folder: " + e.getMessage(), Style.WARNING);
+                    return;
+                }
                 int restoredIndex = imageFiles.indexOf(restored);
                 if (restoredIndex >= 0) {
                     currentIndex = restoredIndex;
@@ -741,7 +744,6 @@ public class ImageRenamer extends JFrame {
     private void showCompletion() {
         cancelImageLoad();
         previewPanel.setImage(null);
-        currentImage = null;
         fileCounterLabel.setText("All images processed");
         currentNameLabel.setText(" ");
         nameField.setEnabled(false);
@@ -765,15 +767,15 @@ public class ImageRenamer extends JFrame {
     private void updateGeneratedNamePreview() {
         Path dest = validateFolderPath(destField);
         String customName = nameField.getText().trim();
+        boolean hasCurrent = currentIndex >= 0 && currentIndex < imageFiles.size();
 
-        if (dest == null || customName.isEmpty() || !isValidCustomName(customName)) {
+        if (!hasCurrent || dest == null || customName.isEmpty() || !isValidCustomName(customName)) {
             generatedNameLabel.setText(" ");
             renameNextButton.setEnabled(false);
             return;
         }
 
-        String year = String.valueOf(LocalDate.now().getYear());
-        String newName = generateUniqueName(year, customName, destinationFileNames, dest);
+        String newName = newNameFor(imageFiles.get(currentIndex), customName, dest);
         generatedNameLabel.setText(newName);
         renameNextButton.setEnabled(true);
     }
@@ -847,29 +849,32 @@ public class ImageRenamer extends JFrame {
         return text != null && text.matches("[A-Za-z0-9_-]+");
     }
 
-    private List<Path> listJpgFiles(Path folder) {
+    /** The .jpg/.jpeg files directly in the folder (any case), sorted by name. */
+    static List<Path> listImageFiles(Path folder) throws IOException {
         try (Stream<Path> stream = Files.list(folder)) {
             return stream
                     .filter(Files::isRegularFile)
-                    .filter(p -> {
-                        String name = p.getFileName().toString();
-                        int dot = name.lastIndexOf('.');
-                        if (dot == -1 || dot == name.length() - 1) {
-                            return false;
-                        }
-                        return name.substring(dot + 1).equalsIgnoreCase("jpg");
-                    })
+                    .filter(p -> extensionOf(p).equals("jpg") || extensionOf(p).equals("jpeg"))
                     .sorted(Comparator.comparing(p -> p.getFileName().toString()))
                     .collect(Collectors.toList());
-        } catch (IOException e) {
-            log("Error reading source folder: " + e.getMessage(), Style.ERROR);
-            return Collections.emptyList();
         }
     }
 
-    private String generateUniqueName(String year, String customName, Set<String> usedNames, Path destFolder) {
+    /** Lower-case extension without the dot, or "" if there is none. */
+    static String extensionOf(Path file) {
+        String name = file.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        return dot <= 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    private String newNameFor(Path source, String customName, Path destFolder) {
+        String year = String.valueOf(yearSpinner.getValue());
+        return generateUniqueName(year, customName, extensionOf(source), destinationFileNames, destFolder);
+    }
+
+    static String generateUniqueName(String year, String customName, String extension, Set<String> usedNames, Path destFolder) {
         // First try without a counter
-        String baseName = String.format("%s_%s.jpg", year, customName);
+        String baseName = String.format("%s_%s.%s", year, customName, extension);
         Path basePath = destFolder.resolve(baseName);
         if (!usedNames.contains(baseName) && !Files.exists(basePath)) {
             return baseName;
@@ -878,7 +883,7 @@ public class ImageRenamer extends JFrame {
         // Fall back to counter only when the base name is taken
         int counter = 1;
         while (true) {
-            String candidate = String.format("%s_%s_%03d.jpg", year, customName, counter);
+            String candidate = String.format("%s_%s_%03d.%s", year, customName, counter, extension);
             Path candidatePath = destFolder.resolve(candidate);
             if (!usedNames.contains(candidate) && !Files.exists(candidatePath)) {
                 return candidate;
@@ -943,10 +948,6 @@ public class ImageRenamer extends JFrame {
             logPane.setCaretPosition(logDoc.getLength());
         } catch (BadLocationException ignored) {
         }
-    }
-
-    private void log(String message) {
-        log(message, Style.NORMAL);
     }
 
     /**
