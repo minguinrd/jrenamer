@@ -20,6 +20,15 @@ JDK 17 or newer (`javac`, `jar` and `java` on your PATH). No other dependencies.
 
 On Windows, use `build.bat` and `run.bat`.
 
+## Tests
+
+```bash
+./test.sh        # all tests
+./test.sh exif   # only tests whose name contains "exif"
+```
+
+Some tests open the app's window for a moment; they are skipped when there is no display.
+
 ## Usage
 
 1. Choose a **Source Folder** and a **Destination Folder** with **Browse...**, or drag a folder onto either field.
