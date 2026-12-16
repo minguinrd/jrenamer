@@ -25,9 +25,14 @@ import java.awt.*;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.dnd.DnDConstants;
 import java.awt.event.*;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.*;
 import java.time.LocalDate;
 import java.util.List;
@@ -373,7 +378,9 @@ public class ImageRenamer extends JFrame {
         am.put("renameNext", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                if (renameNextButton.isEnabled()) renameAndNext();
+                // Not gated on the button: it only enables after the 300 ms name debounce,
+                // and renameAndNext() validates and logs on its own
+                renameAndNext();
             }
         });
 
@@ -583,7 +590,8 @@ public class ImageRenamer extends JFrame {
         @Override
         protected BufferedImage doInBackground() {
             try {
-                return ImageIO.read(file.toFile());
+                BufferedImage image = ImageIO.read(file.toFile());
+                return image == null ? null : applyExifOrientation(image, readExifOrientation(file));
             } catch (IOException e) {
                 errorMessage = e.getMessage();
                 return null;
@@ -931,6 +939,68 @@ public class ImageRenamer extends JFrame {
 
     private void log(String message) {
         log(message, Style.NORMAL);
+    }
+
+    /** EXIF Orientation tag (1-8) of a JPEG; 1 (upright) if absent or unreadable. */
+    static int readExifOrientation(Path file) {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
+            if (in.readUnsignedShort() != 0xFFD8) return 1;
+            while (true) {
+                int marker = in.readUnsignedShort();
+                // Stop at start of scan / end of image: EXIF always comes before the pixel data
+                if ((marker & 0xFF00) != 0xFF00 || marker == 0xFFDA || marker == 0xFFD9) return 1;
+                int length = in.readUnsignedShort() - 2;
+                if (length < 0) return 1;
+                if (marker != 0xFFE1) {
+                    in.skipNBytes(length);
+                    continue;
+                }
+                byte[] segment = in.readNBytes(length);
+                // APP1 is also used for XMP; only the one starting with "Exif\0\0" holds the tag
+                if (length < 6 || !new String(segment, 0, 6, java.nio.charset.StandardCharsets.ISO_8859_1).equals("Exif\0\0")) {
+                    continue;
+                }
+                ByteBuffer tiff = ByteBuffer.wrap(segment, 6, length - 6).slice();
+                tiff.order(segment[6] == 'I' ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
+                if (tiff.getShort(2) != 42) return 1;
+                int ifd = tiff.getInt(4);
+                int entries = tiff.getShort(ifd) & 0xFFFF;
+                for (int i = 0; i < entries; i++) {
+                    int entry = ifd + 2 + i * 12;
+                    if ((tiff.getShort(entry) & 0xFFFF) == 0x0112) {
+                        int value = tiff.getShort(entry + 8) & 0xFFFF;
+                        return value >= 1 && value <= 8 ? value : 1;
+                    }
+                }
+                return 1;
+            }
+        } catch (IOException | RuntimeException e) {
+            return 1; // a bad or truncated header must never stop the image from loading
+        }
+    }
+
+    /** Returns the image as it should be displayed for the given EXIF orientation. */
+    static BufferedImage applyExifOrientation(BufferedImage src, int orientation) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        // AffineTransform(m00, m10, m01, m11, m02, m12): x' = m00*x + m01*y + m02, y' = m10*x + m11*y + m12
+        AffineTransform t;
+        switch (orientation) {
+            case 2: t = new AffineTransform(-1, 0, 0, 1, w, 0); break;  // mirror horizontally
+            case 3: t = new AffineTransform(-1, 0, 0, -1, w, h); break; // rotate 180
+            case 4: t = new AffineTransform(1, 0, 0, -1, 0, h); break;  // mirror vertically
+            case 5: t = new AffineTransform(0, 1, 1, 0, 0, 0); break;   // transpose
+            case 6: t = new AffineTransform(0, 1, -1, 0, h, 0); break;  // rotate 90 clockwise
+            case 7: t = new AffineTransform(0, -1, -1, 0, h, w); break; // transverse
+            case 8: t = new AffineTransform(0, -1, 1, 0, 0, w); break;  // rotate 90 counter-clockwise
+            default: return src;
+        }
+        boolean swap = orientation >= 5;
+        BufferedImage out = new BufferedImage(swap ? h : w, swap ? w : h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        g.drawImage(src, t, null);
+        g.dispose();
+        return out;
     }
 
     private static class ImagePreviewPanel extends JPanel {
