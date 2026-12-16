@@ -17,6 +17,9 @@
  */
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -590,7 +593,7 @@ public class ImageRenamer extends JFrame {
         @Override
         protected BufferedImage doInBackground() {
             try {
-                BufferedImage image = ImageIO.read(file.toFile());
+                BufferedImage image = readForPreview(file, largestScreenDimension());
                 return image == null ? null : applyExifOrientation(image, readExifOrientation(file));
             } catch (IOException e) {
                 errorMessage = e.getMessage();
@@ -710,17 +713,22 @@ public class ImageRenamer extends JFrame {
                 log("Cannot undo: original location is occupied.", Style.ERROR);
                 return;
             }
-            Files.move(lastOperation.destination, lastOperation.source);
-            log("Undo: restored " + lastOperation.source.getFileName(), Style.SUCCESS);
+            Path restored = lastOperation.source;
+            Files.move(lastOperation.destination, restored);
+            log("Undo: restored " + restored.getFileName(), Style.SUCCESS);
             lastOperation = null;
             undoButton.setEnabled(false);
 
-            // Reload list to include restored file
+            // Reload list to include restored file, and show it so it can be renamed again
             Path source = validateFolder(sourceField, "Source");
             if (source != null) {
                 imageFiles = listJpgFiles(source);
-                if (!imageFiles.isEmpty() && currentIndex < 0) {
-                    currentIndex = 0;
+                int restoredIndex = imageFiles.indexOf(restored);
+                if (restoredIndex >= 0) {
+                    currentIndex = restoredIndex;
+                } else if (!imageFiles.isEmpty()) {
+                    // Restored into a folder other than the one loaded now
+                    currentIndex = Math.max(0, Math.min(currentIndex, imageFiles.size() - 1));
                 }
                 loadCurrentImage();
             }
@@ -939,6 +947,43 @@ public class ImageRenamer extends JFrame {
 
     private void log(String message) {
         log(message, Style.NORMAL);
+    }
+
+    /**
+     * Decodes the image skipping pixels, so its shorter side is still at least {@code target}:
+     * the preview never needs more than the screen, and a 50 MP photo would otherwise take ~200 MB.
+     * Returns null if no reader supports the file, like ImageIO.read.
+     */
+    static BufferedImage readForPreview(Path file, int target) throws IOException {
+        try (ImageInputStream in = ImageIO.createImageInputStream(file.toFile())) {
+            if (in == null) return null;
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) return null;
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                // Shorter side vs target keeps the preview sharp whichever way EXIF rotates it
+                int step = Math.max(1, Math.min(reader.getWidth(0), reader.getHeight(0)) / target);
+                ImageReadParam param = reader.getDefaultReadParam();
+                param.setSourceSubsampling(step, step, 0, 0);
+                return reader.read(0, param);
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    /** Largest side, in physical pixels, of any connected screen. */
+    private static int largestScreenDimension() {
+        int max = 0;
+        try {
+            for (GraphicsDevice device : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+                DisplayMode mode = device.getDisplayMode();
+                max = Math.max(max, Math.max(mode.getWidth(), mode.getHeight()));
+            }
+        } catch (HeadlessException ignored) {
+        }
+        return max > 0 ? max : 3840;
     }
 
     /** EXIF Orientation tag (1-8) of a JPEG; 1 (upright) if absent or unreadable. */
