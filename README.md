@@ -1,0 +1,40 @@
+# Image Renamer
+
+A small Java desktop app for renaming JPG photos one at a time. It shows each `.jpg` from a source folder, you type a name, and the file is moved to a destination folder as:
+
+```
+<current year>_<name>.jpg        e.g. 2026_beach-sunset.jpg
+<current year>_<name>_001.jpg    if that name is already taken
+```
+
+## Requirements
+
+JDK 17 or newer (`javac`, `jar` and `java` on your PATH). No other dependencies.
+
+## Build and run
+
+```bash
+./build.sh   # compiles, builds dist/ImageRenamer.jar, then launches it
+./run.sh     # launches an existing build
+```
+
+On Windows, use `build.bat` and `run.bat`.
+
+## Usage
+
+1. Choose a **Source Folder** and a **Destination Folder** with **Browse...**, or drag a folder onto either field.
+2. Click **Load Images**. Every `.jpg` file directly inside the source folder is listed, sorted by name. Subfolders are not included.
+3. Type a **Custom Name** (letters, digits, `_` and `-` only). **New Name** shows the file name it will get.
+4. Press **Rename & Next**.
+
+| Key | Action |
+|-----|--------|
+| Enter | Rename and go to the next image |
+| Esc | Skip this image |
+| ← / → | Previous / next image |
+
+**Undo Last** moves the most recently renamed file back to where it was. Only one step can be undone. **Open Destination** opens the destination folder in your file manager.
+
+Files are **moved**, not copied: once renamed, a file is no longer in the source folder. If source and destination are the same folder, files are renamed in place.
+
+The app remembers the last folders you used, the window size and position, and the divider position.
