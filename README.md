@@ -43,4 +43,4 @@ The app remembers the last folders you used, the window size and position, and t
 
 Copyright (C) 2026 minguinrd
 
-Licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+Licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). See [LICENSE](LICENSE).
