@@ -38,3 +38,9 @@ On Windows, use `build.bat` and `run.bat`.
 Files are **moved**, not copied: once renamed, a file is no longer in the source folder. If source and destination are the same folder, files are renamed in place.
 
 The app remembers the last folders you used, the window size and position, and the divider position.
+
+## License
+
+Copyright (C) 2026 minguinrd
+
+Licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
